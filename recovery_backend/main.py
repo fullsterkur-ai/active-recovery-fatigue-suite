@@ -13,7 +13,14 @@ inference and training subsystem:
 from datetime import datetime, timezone
 import json
 import os
+import sys
 from typing import List, Optional, Dict, Any
+
+# Ensure recovery_backend directory is in sys.path for local module resolution
+BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
 from fastapi import FastAPI, HTTPException, Request, BackgroundTasks, UploadFile, File, Form, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -122,8 +129,9 @@ class ErrorResponse(BaseModel):
 
 @app.exception_handler(SignalProcessingError)
 async def signal_processing_error_handler(request: Request, exc: SignalProcessingError):
+    print(f"\n[DSP Signal Processing Error] {exc}\n")
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=422,
         content=ErrorResponse(
             error_code="PHYSIOLOGICAL_DSP_ERROR",
             message=str(exc),
@@ -232,13 +240,15 @@ async def analyze_fatigue(payload: PulseDataRequest):
         timestamps_ms=payload.timestamps_ms,
     )
 
-    # 2. Execute Production ML Inference
+    # 2. Execute Production ML Inference with validated biometrics
     ml_result = inference_engine.predict(
         rr_intervals_ms=dsp_result.rr_intervals_ms,
         filtered_signal=dsp_result.filtered_signal,
         raw_signal=dsp_result.raw_signal,
         fs=dsp_result.sampling_rate_hz,
         signal_quality=dsp_result.signal_quality_score,
+        rmssd_ms=dsp_result.rmssd_ms,
+        heart_rate_bpm=dsp_result.heart_rate_bpm,
     )
 
     # 3. Assemble and return structured microservice response contract

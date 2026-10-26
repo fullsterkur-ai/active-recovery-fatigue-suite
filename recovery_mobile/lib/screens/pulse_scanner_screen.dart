@@ -36,8 +36,8 @@ class _PulseScannerScreenState extends State<PulseScannerScreen>
   final List<double> _timestampsMs = [];
   final List<double> _displayWaveformBuffer = [];
 
-  // Measurement Timing
-  static const int _targetDurationSec = 45;
+  // Measurement Timing (30s clinical resting window reduces finger fatigue & motion drift)
+  static const int _targetDurationSec = 30;
   int _secondsRemaining = _targetDurationSec;
   Timer? _countdownTimer;
   int _lastFrameTimestampMs = 0;
@@ -210,7 +210,7 @@ class _PulseScannerScreenState extends State<PulseScannerScreen>
             _contactLostFrames = 0;
             _accumulatedValidMs = 0.0;
             _secondsRemaining = _targetDurationSec;
-            _guidanceMessage = 'Fingertip locked. Keep still for 45s autonomic scan...';
+            _guidanceMessage = 'Fingertip locked. Keep still for ${_targetDurationSec}s autonomic scan...';
           });
         } else {
           setState(() {
@@ -250,7 +250,8 @@ class _PulseScannerScreenState extends State<PulseScannerScreen>
           }
         });
 
-        if (_accumulatedValidMs >= (_targetDurationSec * 1000.0)) {
+        if ((_accumulatedValidMs >= (_targetDurationSec * 1000.0) || _secondsRemaining <= 0) &&
+            _state == ScannerState.measuring) {
           _concludeMeasurement();
         }
       } else {
@@ -389,28 +390,35 @@ class _PulseScannerScreenState extends State<PulseScannerScreen>
   }
 
   Future<void> _concludeMeasurement() async {
+    if (_state == ScannerState.analyzing) return;
+
     _countdownTimer?.cancel();
     _simulationTimer?.cancel();
 
-    // Stop camera streaming and turn off flashlight
-    if (_cameraController != null && _cameraController!.value.isStreamingImages) {
-      await _cameraController!.stopImageStream();
-      await _cameraController!.setFlashMode(FlashMode.off);
-    }
-
-    // Verify minimum valid data collection
-    if (_rawSignals.length < 600 || _timestampsMs.length < 600) {
-      setState(() {
-        _errorMessage = 'Scan incomplete: Less than 20 seconds of stable pulse data was captured. Please hold your finger firmly over both camera lens and flashlight for the entire duration.';
-        _state = ScannerState.idle;
-      });
-      return;
-    }
-
+    // Immediately switch state to analyzing so the UI transitions smoothly from 0s
     setState(() {
       _state = ScannerState.analyzing;
       _guidanceMessage = 'Transmitting raw optical stream to SciPy DSP service...';
     });
+
+    // Stop camera streaming safely
+    try {
+      if (_cameraController != null && _cameraController!.value.isStreamingImages) {
+        await _cameraController!.stopImageStream();
+        await _cameraController!.setFlashMode(FlashMode.off);
+      }
+    } catch (e) {
+      debugPrint('Camera cleanup: $e');
+    }
+
+    // Verify minimum valid data collection (at least 12 seconds ~ 360 frames)
+    if (_rawSignals.length < 360 || _timestampsMs.length < 360) {
+      setState(() {
+        _errorMessage = 'Scan incomplete: Less than 12 seconds of stable pulse data was captured. Please hold your finger steadily over the camera and flashlight.';
+        _state = ScannerState.idle;
+      });
+      return;
+    }
 
     try {
       final result = await _apiService.analyzeFatigue(
@@ -445,7 +453,7 @@ class _PulseScannerScreenState extends State<PulseScannerScreen>
         _isFingerCoveringLens = true;
         _isPausedDueToFingerLoss = false;
         _accumulatedValidMs = 0.0;
-        _guidanceMessage = 'Simulating 45s physiological pulse stream...';
+        _guidanceMessage = 'Simulating ${_targetDurationSec}s physiological pulse stream...';
       });
       _startCountdownTimer();
 
@@ -704,7 +712,7 @@ class _PulseScannerScreenState extends State<PulseScannerScreen>
                       ),
                     ),
                     Text(
-                      _state == ScannerState.measuring ? 'SECONDS LEFT' : '45 SEC TEST',
+                      _state == ScannerState.measuring ? 'SECONDS LEFT' : '$_targetDurationSec SEC TEST',
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -761,14 +769,14 @@ class _PulseScannerScreenState extends State<PulseScannerScreen>
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               elevation: 4,
             ),
-            child: const Row(
+            child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.play_arrow_rounded, size: 26),
-                SizedBox(width: 8),
+                const Icon(Icons.play_arrow_rounded, size: 26),
+                const SizedBox(width: 8),
                 Text(
-                  'INITIATE 45s SCAN',
-                  style: TextStyle(
+                  'INITIATE ${_targetDurationSec}s SCAN',
+                  style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 1.0,
@@ -776,8 +784,8 @@ class _PulseScannerScreenState extends State<PulseScannerScreen>
                 ),
               ],
             ),
-          )
-        else if (_state == ScannerState.measuring || _state == ScannerState.fingerDetecting)
+          ),
+        if (_state == ScannerState.measuring || _state == ScannerState.fingerDetecting)
           OutlinedButton(
             onPressed: _resetToIdle,
             style: OutlinedButton.styleFrom(
@@ -948,18 +956,23 @@ class _PulseScannerScreenState extends State<PulseScannerScreen>
                       letterSpacing: 1.3,
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: tierColor.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      result.volumeAdjustment,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: tierColor,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: tierColor.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        result.volumeAdjustment,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: tierColor,
+                        ),
                       ),
                     ),
                   ),

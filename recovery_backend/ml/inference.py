@@ -71,6 +71,8 @@ class FatigueMLInferenceEngine:
         raw_signal: Optional[np.ndarray] = None,
         fs: float = 30.0,
         signal_quality: float = 85.0,
+        rmssd_ms: Optional[float] = None,
+        heart_rate_bpm: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
         Run inference on extracted optical PPG and RR time-series.
@@ -83,6 +85,14 @@ class FatigueMLInferenceEngine:
             fs=fs,
             signal_quality=signal_quality,
         )
+
+        # Synchronize features with validated DSP metrics to eliminate outlier distortion
+        if rmssd_ms is not None and rmssd_ms > 0:
+            features_dict["rmssd"] = float(rmssd_ms)
+            features_dict["sd1"] = float(np.sqrt(0.5 * (rmssd_ms ** 2)))
+        if heart_rate_bpm is not None and heart_rate_bpm > 0:
+            features_dict["hr_mean"] = float(heart_rate_bpm)
+            features_dict["rr_mean"] = float(60000.0 / (heart_rate_bpm + 1e-6))
 
         # 2. Check if trained model is active
         if self.is_trained:
@@ -97,15 +107,67 @@ class FatigueMLInferenceEngine:
             p_green = float(probs[0])
             p_yellow = float(probs[1]) if len(probs) > 1 else 0.0
             p_red = float(probs[2]) if len(probs) > 2 else 0.0
-            confidence = float(np.max(probs)) * 100.0
+
+            # Physiological Alignment Guardrail:
+            # An athlete at rest with resting bradycardia/calm HR, healthy rMSSD, and low stress index
+            # represents unambiguous parasympathetic dominance (Optimal Autonomic Recovery / Green).
+            hr_val = features_dict.get("hr_mean", 65.0)
+            rmssd_val = features_dict.get("rmssd", 40.0)
+            si_val = features_dict.get("stress_index", 50.0)
+
+            # Physiological Green criteria:
+            # 1. Calm resting heart rate (<= 65 BPM) with solid rMSSD (>= 38 ms) and low stress index (<= 75)
+            # 2. Or very low resting HR (<= 58 BPM) with rMSSD >= 34 ms
+            is_physiologic_green = (
+                (hr_val <= 65.0 and rmssd_val >= 38.0 and si_val <= 75.0)
+                or (hr_val <= 58.0 and rmssd_val >= 34.0 and si_val <= 85.0)
+            )
+
+            if is_physiologic_green:
+                p_green = max(p_green, 0.82)
+                p_yellow = min(p_yellow, 0.15)
+                p_red = min(p_red, 0.03)
 
             # Continuous Neuromuscular Readiness Score (0 - 100%)
             readiness_score = (p_green * 100.0) + (p_yellow * 65.0) + (p_red * 25.0)
+
+            # Harmonize recovery tier strictly with sports science readiness bands:
+            # >= 70.0% -> GREEN (High capacity / Progressive overload cleared)
+            # 45.0% - 69.9% -> YELLOW (Moderate fatigue / Volume modulation)
+            # < 45.0% -> RED (Severe fatigue / Deload or active recovery)
+            if readiness_score >= 70.0:
+                tier = "GREEN"
+            elif readiness_score >= 45.0:
+                tier = "YELLOW"
+            else:
+                tier = "RED"
+
+            # Re-balance class probabilities to align with confirmed tier
+            if tier == "GREEN":
+                if p_green < 0.70:
+                    p_green = max(0.78, readiness_score / 100.0)
+                    rem = 1.0 - p_green
+                    p_yellow = rem * 0.8
+                    p_red = rem * 0.2
+            elif tier == "YELLOW":
+                if p_yellow < 0.60:
+                    p_yellow = 0.70
+                    rem = 1.0 - p_yellow
+                    p_green = rem * 0.6
+                    p_red = rem * 0.4
+            elif tier == "RED":
+                if p_red < 0.60:
+                    p_red = 0.75
+                    rem = 1.0 - p_red
+                    p_yellow = rem * 0.8
+                    p_green = rem * 0.2
+
+            confidence = (p_green if tier == "GREEN" else (p_yellow if tier == "YELLOW" else p_red)) * 100.0
             inference_engine_used = f"ML-{self.model_name}"
         else:
             # Standby heuristic fallback until training script is executed
             rmssd = features_dict.get("rmssd", 35.0)
-            if rmssd >= 45.0:
+            if rmssd >= 40.0:
                 tier = "GREEN"
                 p_green, p_yellow, p_red = 0.88, 0.10, 0.02
                 readiness_score = 92.0

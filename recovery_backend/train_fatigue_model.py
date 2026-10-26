@@ -453,6 +453,7 @@ def train_production_pipeline(
     window_sec: float = 45.0,
     step_sec: float = 15.0,
     n_splits: int = 5,
+    force_recompute: bool = False,
 ):
     """
     End-to-End ML Training, Multi-Model Cross-Validation, and Production Export.
@@ -468,6 +469,7 @@ def train_production_pipeline(
         modality=modality,
         window_sec=window_sec,
         step_sec=step_sec,
+        force_recompute=force_recompute,
     )
 
     # Validate schema
@@ -707,6 +709,11 @@ def main():
         default=5,
         help="Number of GroupKFold splits for cross-validation",
     )
+    parser.add_argument(
+        "--force-recompute",
+        action="store_true",
+        help="Force recomputing biometrics from raw subject files instead of using cached CSV",
+    )
 
     args = parser.parse_args()
 
@@ -731,6 +738,7 @@ def main():
         window_sec=args.window_sec,
         step_sec=args.step_sec,
         n_splits=args.cv_splits,
+        force_recompute=args.force_recompute,
     )
 
 

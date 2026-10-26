@@ -13,6 +13,11 @@ import json
 import argparse
 from typing import Dict, Any, Tuple, Optional
 
+# Ensure recovery_backend directory is in sys.path
+BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
 import numpy as np
 import onnxruntime as ort
 import joblib

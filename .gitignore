@@ -34,3 +34,4 @@ Thumbs.db
 *.tmp
 *.env
 setup_git_history.py
+data/
