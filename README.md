@@ -19,8 +19,7 @@ Just type the action name with `.\`:
 | **Start Backend Server** | `.\backend`  *(or: `.\run b`)* | `backend`  *(or: `run b`)* |
 | **Start Mobile Frontend** | `.\frontend` *(or: `.\run f`)* | `frontend` *(or: `run f`)* |
 | **Run Unit Tests** | `.\test`     *(or: `.\run t`)* | `test`     *(or: `run t`)* |
-| **Train AI Model** | `.\train`    *(or: `.\run tr`)*| `train`    *(or: `run tr`)*|
-| **Evaluate Accuracy** | `.\run ev` | `run ev` |
+| **Evaluate Accuracy** | `.\evaluate` *(or: `.\run ev`)* | `evaluate` *(or: `run ev`)* |
 | **Export to Mobile ONNX** | `.\run ex` | `run ex` |
 | **Open Interactive Menu** | `.\run` | `run` |
 

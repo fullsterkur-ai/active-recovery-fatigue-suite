@@ -101,13 +101,8 @@ function Run-Train {
     $DefaultData = "C:\Users\user\Downloads\WESAD\WESAD"
     
     if ($ExtraArgs -and $ExtraArgs.Count -gt 0) {
-        if ($ExtraArgs.Count -eq 1 -and -not ($ExtraArgs[0].StartsWith("-"))) {
-            Write-Host "Running with custom data directory: $($ExtraArgs[0])" -ForegroundColor Cyan
-            & $PythonExe $TrainScript --data-dir $ExtraArgs[0]
-        } else {
-            Write-Host "Running with custom arguments: $ExtraArgs" -ForegroundColor Cyan
-            & $PythonExe $TrainScript $ExtraArgs
-        }
+        Write-Host "Running with custom arguments: $ExtraArgs" -ForegroundColor Cyan
+        & $PythonExe $TrainScript $ExtraArgs
     } else {
         Write-Host "Using default WESAD data directory: $DefaultData" -ForegroundColor Cyan
         & $PythonExe $TrainScript --data-dir $DefaultData

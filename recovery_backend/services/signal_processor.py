@@ -173,9 +173,9 @@ class PPGSignalProcessor:
         lags = corr[min_lag:max_lag]
         max_autocorr = float(np.max(lags)) if len(lags) > 0 else 0.0
 
-        if max_autocorr < 0.18:
+        if max_autocorr < 0.28:
             raise SignalProcessingError(
-                f"Optical stream lacks synchronized cardiac rhythm (Autocorrelation: {max_autocorr:.2f} < 0.18). "
+                f"Optical stream lacks synchronized cardiac rhythm (Autocorrelation: {max_autocorr:.2f} < 0.28). "
                 "Fingertip was not properly placed or moved. Keep finger completely still over camera and flash."
             )
 
@@ -197,9 +197,9 @@ class PPGSignalProcessor:
         total_power = np.sum(psd)
         cardiac_snr = float(peak_power / (total_power + 1e-12))
 
-        if cardiac_snr < 0.06:
+        if cardiac_snr < 0.14:
             raise SignalProcessingError(
-                f"Signal-to-noise ratio in cardiac band too low ({cardiac_snr:.2f} < 0.06). "
+                f"Signal-to-noise ratio in cardiac band too low ({cardiac_snr:.2f} < 0.14). "
                 "Ambient room light or motion dominated the stream. Re-position finger firmly over lens."
             )
 
